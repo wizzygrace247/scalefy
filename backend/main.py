@@ -9,6 +9,9 @@ from git.exc import GitCommandError
 from services.github_fetch import fetch_github_repo
 from services.zip_upload import extract_zip_upload
 from services.normalize import normalize_file_tree
+from dataclasses import asdict
+from engines.scalability import run_scalability_engine
+from engines.scalability.scoring import compute_scalability_score
 
 app = FastAPI()
 
@@ -49,4 +52,14 @@ async def scan(
         raise HTTPException(status_code=400, detail=str(e))
 
     file_tree = normalize_file_tree(local_path)
-    return {"file_count": len(file_tree), "files": file_tree}
+    findings = run_scalability_engine(file_tree, local_path)
+    score_result = compute_scalability_score(findings)
+    return {
+       "file_count": len(file_tree),
+       "files": file_tree,
+       "scalability": {
+           "score": score_result["score"],
+           "deductions": score_result["deductions"],
+           "findings": [asdict(f) for f in findings],
+      },
+    }

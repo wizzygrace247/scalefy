@@ -8,8 +8,14 @@ LANGUAGE_MAP = {
     ".jsx": "javascript",
     ".ts": "typescript",
     ".tsx": "typescript",
+    ".go": "go",
+    ".rs": "rust",
+    ".php": "php",
+    ".rb": "ruby",
+    ".java": "java",
+    ".kt": "kotlin",
+    ".cs": "csharp",
 }
-
 def normalize_file_tree(root_path: str) -> list[dict]:
     """Walks root_path and returns [{path, language}, ...] for files the engines can analyze."""
     file_tree = []
@@ -24,6 +30,7 @@ def normalize_file_tree(root_path: str) -> list[dict]:
 
             full_path = os.path.join(dirpath, filename)
             rel_path = os.path.relpath(full_path, root_path)
+            rel_path = rel_path.replace(os.sep, "/")
             file_tree.append({"path": rel_path, "language": language})
 
     return file_tree
