@@ -1,12 +1,13 @@
 # backend/engines/risk_flags/unencrypted_fields.py
 from engines.models import Finding
+from engines.scalability.route_context import is_in_route_handler
 
 CONTEXT_WINDOW = 8
 
 SENSITIVE_WRITE_SIGNATURES = {
     "python": ["password =", ".password =", '["password"]', "ssn =", "secret =", "api_key ="],
-    "javascript": [".password =", "password:", "ssn:", "secret:", "apiKey:"],
-    "typescript": [".password =", "password:", "ssn:", "secret:", "apiKey:"],
+    "javascript": [".password =", ".ssn =", ".secret =", ".apiKey ="],
+    "typescript": [".password =", ".ssn =", ".secret =", ".apiKey ="],
     "go": ["Password =", "Password:", "SSN =", "Secret ="],
     "rust": ["password:", "password =", "ssn:", "secret:"],
     "php": ["'password' =>", "$password =", "'ssn' =>", "'secret' =>"],
@@ -46,6 +47,8 @@ def check_unencrypted_sensitive_fields(file_tree: list[dict], root_path: str) ->
         for i, line in enumerate(lines):
             matched = next((sig for sig in write_sigs if sig in line), None)
             if not matched:
+                continue
+            if not is_in_route_handler(lines, i, language):
                 continue
 
             window_start = max(0, i - CONTEXT_WINDOW)

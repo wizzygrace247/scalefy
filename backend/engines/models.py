@@ -8,3 +8,4 @@ class Finding:
     rule: str
     severity: str  # "low" | "medium" | "high"
     message: str
+    fix_prompt: str | None = None

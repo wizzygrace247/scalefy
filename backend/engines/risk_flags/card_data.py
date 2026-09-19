@@ -1,4 +1,4 @@
-
+from engines.scalability.route_context import is_in_route_handler
 from engines.models import Finding
 
 CONTEXT_WINDOW = 8
@@ -46,6 +46,9 @@ def check_card_data_outside_pci_sdk(file_tree: list[dict], root_path: str) -> li
         for i, line in enumerate(lines):
             matched = next((sig for sig in card_sigs if sig in line), None)
             if not matched:
+                continue
+
+            if not is_in_route_handler(lines, i, language):
                 continue
 
             window_start = max(0, i - CONTEXT_WINDOW)
