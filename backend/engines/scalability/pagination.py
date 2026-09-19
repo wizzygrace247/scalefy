@@ -5,9 +5,9 @@ from engines.scalability.route_context import is_in_route_handler
 CONTEXT_WINDOW = 5  # lines to check before/after a query line
 
 QUERY_SIGNATURES = {
-    "python": [".objects.all()", "session.query(", ".all()", "SELECT *"],
-    "javascript": [".find({})", ".findAll(", "SELECT *"],
-    "typescript": [".find({})", ".findAll(", "SELECT *", ".find()"],
+    "python": [".objects.all()", "session.query(", ".all()", "SELECT *", ".select("],
+    "javascript": [".find({})", ".findAll(", "SELECT *", ".select("],
+    "typescript": [".find({})", ".findAll(", "SELECT *", ".find()", ".select("],
     "go": ["Find(&", "SELECT *"],
     "rust": [".load::<", "SELECT *"],
     "php": ["::all()", "SELECT *"],
@@ -18,9 +18,9 @@ QUERY_SIGNATURES = {
 }
 
 PAGINATION_SIGNATURES = {
-    "python": ["limit", "offset", "page", "paginate", "LIMIT"],
-    "javascript": ["limit", "offset", "page", "skip(", "take(", "LIMIT"],
-    "typescript": ["limit", "offset", "page", "skip(", "take(", "LIMIT"],
+    "python": ["limit", "offset", "page", "paginate", "LIMIT", ".range("],
+    "javascript": ["limit", "offset", "page", "skip(", "take(", "LIMIT", ".range("],
+    "typescript": ["limit", "offset", "page", "skip(", "take(", "LIMIT", ".range("],
     "go": ["Limit(", "Offset(", "page", "LIMIT"],
     "rust": ["limit(", "offset(", "page", "LIMIT"],
     "php": ["paginate(", "limit(", "offset(", "LIMIT"],

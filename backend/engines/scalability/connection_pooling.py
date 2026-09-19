@@ -3,9 +3,9 @@ from engines.models import Finding
 from engines.scalability.route_context import is_in_route_handler
 
 CONNECT_SIGNATURES = {
-    "python": ["psycopg2.connect(", "sqlite3.connect(", "pymysql.connect(", "mysql.connector.connect("],
-    "javascript": ["mysql.createConnection(", "new Client(", "pg.Client("],
-    "typescript": ["mysql.createConnection(", "new Client(", "pg.Client("],
+    "python": ["psycopg2.connect(", "sqlite3.connect(", "pymysql.connect(", "mysql.connector.connect(", "create_client("],
+    "javascript": ["mysql.createConnection(", "new Client(", "pg.Client(", "create_client("],
+    "typescript": ["mysql.createConnection(", "new Client(", "pg.Client(", "create_client("],
     "go": ["sql.Open("],
     "rust": ["PgConnection::establish(", "Connection::open("],
     "php": ["new PDO(", "mysqli_connect("],

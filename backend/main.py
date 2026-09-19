@@ -1,16 +1,26 @@
 import os
 import shutil
+import sys
 import tempfile
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BACKEND_DIR.parent
+for entry in (str(BACKEND_DIR), str(PROJECT_ROOT)):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from git.exc import GitCommandError
-
+from engines.risk_flags import run_risk_flags_engine
 from services.github_fetch import fetch_github_repo
 from services.zip_upload import extract_zip_upload
 from services.normalize import normalize_file_tree
-from dataclasses import asdict
 from engines.scalability import run_scalability_engine
+from engines.risk_flags.summary import compute_risk_summary
 from engines.scalability.scoring import compute_scalability_score
 
 app = FastAPI()
@@ -54,6 +64,8 @@ async def scan(
     file_tree = normalize_file_tree(local_path)
     findings = run_scalability_engine(file_tree, local_path)
     score_result = compute_scalability_score(findings)
+    risk_findings = run_risk_flags_engine(file_tree, local_path)
+    risk_summary = compute_risk_summary(risk_findings)
     return {
        "file_count": len(file_tree),
        "files": file_tree,
@@ -61,5 +73,9 @@ async def scan(
            "score": score_result["score"],
            "deductions": score_result["deductions"],
            "findings": [asdict(f) for f in findings],
+      },
+      "risk_flags": {
+          "findings": [asdict(f) for f in risk_findings],
+          "summary": risk_summary
       },
     }
