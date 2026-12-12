@@ -1,14 +1,14 @@
-
+import os
 from engines.models import Finding
 
 CONTEXT_WINDOW = 8
 
 PII_FIELD_SIGNATURES = {
     "python": [
-        "email = models.", "email = Column(", "email: EmailStr", "email: str",
-        "phone = models.", "phone = Column(", "phone_number",
+        "email = models.", "email = Column(", "email: EmailStr",
+        "phone = models.", "phone = Column(", "phone_number = models.", "phone_number = Column(",
         "ssn = ", "social_security",
-        "date_of_birth", "dob = Column(",
+        "date_of_birth = models.", "date_of_birth = Column(", "dob = Column(",
         "address = models.", "address = Column(",
     ],
     "javascript": [
@@ -19,7 +19,7 @@ PII_FIELD_SIGNATURES = {
     "typescript": [
         'type="email"', "type='email'", 'name="phone"', 'name="ssn"',
         'name="dob"', 'name="date_of_birth"', 'name="address"',
-        "email: z.string().email()", "email: string", "phone: string",
+        "email: z.string().email()",
     ],
     "go": [
         'type:"email"', 'type:"phone"', 'type:"ssn"', 'type:"dob"',
@@ -49,13 +49,13 @@ PII_FIELD_SIGNATURES = {
         'type="email"', 'type="phone"', 'type="ssn"', 'type="dob"',
         'type="date_of_birth"', 'type="address"',
     ],
-    
 }
 
 CONSENT_LANGUAGE_SIGNATURES = [
     "consent", "privacy-policy", "privacy_policy", "PrivacyPolicy",
     "agree to", "opt-in", "opt_in", "gdpr", "terms and conditions", "TermsOfService",
 ]
+
 
 def check_pii_without_consent(file_tree: list[dict], root_path: str) -> list[Finding]:
     findings = []
@@ -66,7 +66,7 @@ def check_pii_without_consent(file_tree: list[dict], root_path: str) -> list[Fin
         if not pii_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 

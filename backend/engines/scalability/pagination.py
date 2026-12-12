@@ -1,3 +1,5 @@
+import os
+import re
 
 from engines.models import Finding
 from engines.scalability.route_context import is_in_route_handler
@@ -30,6 +32,22 @@ PAGINATION_SIGNATURES = {
     "csharp": [".Take(", ".Skip(", "Pageable", "LIMIT"],
 }
 
+_PAGE_WORD_RE = re.compile(r"\bpage\b", re.IGNORECASE)
+_RUBY_ALL_RE = re.compile(r"\.all\b(?!\?)")
+
+
+def _matches_query(line: str, sig: str) -> bool:
+    if sig == ".all":
+        return _RUBY_ALL_RE.search(line) is not None
+    return sig in line
+
+
+def _matches_pagination(window: str, sig: str) -> bool:
+    if sig == "page":
+        return _PAGE_WORD_RE.search(window) is not None
+    return sig in window
+
+
 def check_missing_pagination(file_tree: list[dict], root_path: str) -> list[Finding]:
     findings = []
 
@@ -40,22 +58,22 @@ def check_missing_pagination(file_tree: list[dict], root_path: str) -> list[Find
         if not query_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 
         for i, line in enumerate(lines):
-            if not any(sig in line for sig in query_sigs):
+            if not any(_matches_query(line, sig) for sig in query_sigs):
                 continue
 
             if not is_in_route_handler(lines, i, language):
-               continue
+                continue
 
             window_start = max(0, i - CONTEXT_WINDOW)
             window_end = min(len(lines), i + CONTEXT_WINDOW + 1)
             window = "".join(lines[window_start:window_end])
 
-            if not any(sig in window for sig in page_sigs):
+            if not any(_matches_pagination(window, sig) for sig in page_sigs):
                 findings.append(Finding(
                     file=entry["path"], line=i + 1,
                     rule="missing-pagination", severity="medium",

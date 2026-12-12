@@ -1,3 +1,4 @@
+import os
 from engines.scalability.route_context import is_in_route_handler
 from engines.models import Finding
 
@@ -39,7 +40,7 @@ def check_card_data_outside_pci_sdk(file_tree: list[dict], root_path: str) -> li
         if not card_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 

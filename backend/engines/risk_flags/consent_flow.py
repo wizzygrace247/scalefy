@@ -1,4 +1,4 @@
-
+import os
 from engines.models import Finding
 
 ANALYTICS_SIGNATURES = {
@@ -26,7 +26,7 @@ def check_consent_flow_presence(file_tree: list[dict], root_path: str) -> list[F
         if not analytics_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 

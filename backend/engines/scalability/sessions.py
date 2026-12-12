@@ -1,4 +1,5 @@
 # backend/engines/scalability/sessions.py
+import os
 from engines.models import Finding
 
 SESSION_USAGE_SIGNATURES = {
@@ -15,18 +16,22 @@ SESSION_USAGE_SIGNATURES = {
 }
 
 EXTERNAL_STORE_SIGNATURES = {
-    "python": ["redis", "flask_session", "django.contrib.sessions.backends.cache",
-               "django.contrib.sessions.backends.db", "SESSION_ENGINE"],
+    "python": [
+        "flask_session", "django.contrib.sessions.backends.cache",
+        "django.contrib.sessions.backends.db", "SESSION_ENGINE",
+        "SESSION_REDIS", "RedisSession", "redis_session",
+    ],
     "javascript": ["connect-redis", "connect-mongo", "RedisStore", "MongoStore"],
     "typescript": ["connect-redis", "connect-mongo", "RedisStore", "MongoStore"],
-    "go": ["redistore", "redis"],
-    "rust": ["redis", "sqlx"],
-    "php": ["redis", "session.save_handler", "REDIS_SESSION"],
+    "go": ["redistore", "RedisStore", "pgstore"],
+    "rust": ["RedisSessionStore", "PostgresStore", "SqliteStore", "RedisStore"],
+    "php": ["session.save_handler", "REDIS_SESSION", "SESSION_DRIVER=redis", "SESSION_DRIVER=database"],
     "ruby": ["ActionDispatch::Session::CacheStore", "redis-rails", "redis-actionpack"],
     "java": ["spring-session-data-redis", "RedisHttpSessionConfiguration"],
     "kotlin": ["spring-session-data-redis", "RedisHttpSessionConfiguration"],
     "csharp": ["AddStackExchangeRedisCache", "AddDistributedRedisCache"],
 }
+
 
 def check_in_memory_sessions(file_tree: list[dict], root_path: str) -> list[Finding]:
     session_usage = None  # (file, line)
@@ -39,7 +44,7 @@ def check_in_memory_sessions(file_tree: list[dict], root_path: str) -> list[Find
         if not usage_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 

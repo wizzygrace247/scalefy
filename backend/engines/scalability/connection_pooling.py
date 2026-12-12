@@ -1,4 +1,4 @@
-# backend/engines/scalability/connection_pooling.py
+import os
 from engines.models import Finding
 from engines.scalability.route_context import is_in_route_handler
 
@@ -24,7 +24,7 @@ def check_connection_per_request(file_tree: list[dict], root_path: str) -> list[
         if not connect_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 

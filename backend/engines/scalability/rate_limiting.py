@@ -1,13 +1,14 @@
 # backend/engines/scalability/rate_limiting.py
+import os
 from engines.models import Finding
 
 RATE_LIMIT_SIGNATURES = {
     # JavaScript / TypeScript
-    "javascript": ["express-rate-limit", "rateLimit(", "rate-limit", "express-slow-down"],
-    "typescript": ["express-rate-limit", "rateLimit(", "rate-limit", "express-slow-down", "@nestjs/throttler"],
+    "javascript": ["express-rate-limit", "rateLimit(", "rate-limit", "express-slow-down", "Ratelimit"],
+    "typescript": ["express-rate-limit", "rateLimit(", "rate-limit", "express-slow-down", "@nestjs/throttler", "Ratelimit"],
     
     # Python
-    "python": ["slowapi", "@limiter.limit", "flask-limiter", "django-ratelimit", "Limiter(", "ratelimit"],
+    "python": ["slowapi", "@limiter.limit", "flask-limiter", "django-ratelimit", "Limiter(", "FastAPILimiter", "RateLimiter", "ratelimit"],
     
     # Go
     "go": ["golang.org/x/time/rate", "github.com/ulule/limiter", "limiter.New", "rate.NewLimiter", "tollbooth"],
@@ -35,7 +36,7 @@ APP_ENTRY_SIGNATURES = {
     "typescript": ["express()", "createServer(", "fastify()", "Hono(", "new Hono(", "NestFactory.create", "createApp("],
     
     # Python
-    "python": ["FastAPI()", "Flask(__name__)", "Django", "app = FastAPI", "app = Flask", "Sanic(", "Starlette("],
+    "python": ["FastAPI()", "Flask(__name__)", "django.", "from django", "app = FastAPI", "app = Flask", "Sanic(", "Starlette("],
     
     # Go
     "go": ["gin.Default()", "gin.New()", "echo.New()", "fiber.New()", "mux.NewRouter()", "http.ListenAndServe"],
@@ -57,12 +58,13 @@ APP_ENTRY_SIGNATURES = {
     "csharp": ["WebApplication.CreateBuilder", "Host.CreateDefaultBuilder", "builder.Build()", "app.Run()"],
 }
 
+
 def check_missing_rate_limiting(file_tree: list[dict], root_path: str) -> list[Finding]:
     app_entry = None
     rate_limiter_found = False
 
     for entry in file_tree:
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         language = entry["language"]
 
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:

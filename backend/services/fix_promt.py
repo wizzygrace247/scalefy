@@ -1,14 +1,16 @@
 # backend/services/fix_prompt.py
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 from groq import Groq
 
 from engines.models import Finding
 from services.normalize import LANGUAGE_MAP
 
-load_dotenv()
-client = Groq(api_key=os.environ["GROQ_API_KEY"])
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
+_client: Groq | None = None
 _template_cache: dict[str, str] = {}
 
 RULE_DESCRIPTIONS = {
@@ -23,9 +25,29 @@ RULE_DESCRIPTIONS = {
     "unencrypted-sensitive-field": "a sensitive field written without hashing/encryption nearby",
 }
 
+
+def _get_client() -> Groq:
+    global _client
+    if _client is None:
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            raise RuntimeError("GROQ_API_KEY is not configured")
+        _client = Groq(api_key=api_key, timeout=30.0)
+    return _client
+
+
 def _language_for(file_path: str) -> str:
-    ext = os.path.splitext(file_path)[1]
+    ext = os.path.splitext(file_path)[1].lower()
     return LANGUAGE_MAP.get(ext, "the codebase's language")
+
+
+def _fallback_template(rule: str) -> str:
+    issue_description = RULE_DESCRIPTIONS.get(rule, rule)
+    return (
+        f"Fix the following issue in {{file}} at line {{line}}: {issue_description}. "
+        "Review the surrounding code and address it following current best practices."
+    )
+
 
 def _build_template(rule: str, language: str) -> str:
     cache_key = f"{language}:{rule}"
@@ -42,7 +64,7 @@ def _build_template(rule: str, language: str) -> str:
     user_prompt = f"Language: {language}\nIssue: {issue_description}\nWrite the fix prompt template now."
 
     try:
-        response = client.chat.completions.create(
+        response = _get_client().chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -51,15 +73,15 @@ def _build_template(rule: str, language: str) -> str:
             max_tokens=200,
             temperature=0.3,
         )
-        template = response.choices[0].message.content.strip()
+        template = (response.choices[0].message.content or "").strip()
+        if not template:
+            return _fallback_template(rule)
+        _template_cache[cache_key] = template
+        return template
     except Exception:
-        template = (
-            f"Fix the following issue in {{file}} at line {{line}}: {issue_description}. "
-            "Review the surrounding code and address it following current best practices."
-        )
+        # Don't cache transient failures so later requests can recover.
+        return _fallback_template(rule)
 
-    _template_cache[cache_key] = template
-    return template
 
 def generate_fix_prompt(finding: Finding) -> str:
     language = _language_for(finding.file)

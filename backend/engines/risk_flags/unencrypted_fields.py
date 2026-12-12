@@ -1,4 +1,5 @@
 # backend/engines/risk_flags/unencrypted_fields.py
+import os
 from engines.models import Finding
 from engines.scalability.route_context import is_in_route_handler
 
@@ -18,17 +19,21 @@ SENSITIVE_WRITE_SIGNATURES = {
 }
 
 HASH_OR_ENCRYPT_SIGNATURES = {
-    "python": ["bcrypt.hashpw(", "hashlib.", "argon2", "pbkdf2", "generate_password_hash(", "Fernet("],
-    "javascript": ["bcrypt.hash(", "argon2.hash(", "crypto.createHash(", "crypto.subtle", "CryptoJS"],
-    "typescript": ["bcrypt.hash(", "argon2.hash(", "crypto.createHash(", "crypto.subtle", "CryptoJS"],
-    "go": ["bcrypt.GenerateFromPassword(", "sha256.Sum256(", "argon2.IDKey("],
-    "rust": ["bcrypt::hash(", "argon2::hash", "Sha256::"],
-    "php": ["password_hash(", "hash(", "Crypt::"],
+    "python": [
+        "bcrypt.hashpw(", "bcrypt.checkpw(", "hashlib.", "argon2", "pbkdf2",
+        "generate_password_hash(", "check_password_hash(", "Fernet(", "passlib", "CryptContext",
+    ],
+    "javascript": ["bcrypt.hash(", "bcrypt.compare(", "argon2.", "crypto.createHash(", "crypto.subtle", "CryptoJS", "scrypt"],
+    "typescript": ["bcrypt.hash(", "bcrypt.compare(", "argon2.", "crypto.createHash(", "crypto.subtle", "CryptoJS", "scrypt"],
+    "go": ["bcrypt.GenerateFromPassword(", "bcrypt.CompareHashAndPassword(", "sha256.Sum256(", "argon2.IDKey("],
+    "rust": ["bcrypt::hash(", "bcrypt::verify(", "argon2::", "Sha256::"],
+    "php": ["password_hash(", "password_verify(", "hash(", "Crypt::", "Hash::make("],
     "ruby": ["BCrypt::Password", "Digest::SHA256", "has_secure_password"],
-    "java": ["BCrypt.hashpw(", "MessageDigest.getInstance(", "Argon2"],
-    "kotlin": ["BCrypt.hashpw(", "MessageDigest.getInstance(", "Argon2"],
-    "csharp": ["BCrypt.Net", "SHA256.Create(", "Rfc2898DeriveBytes"],
+    "java": ["BCrypt.hashpw(", "BCryptPasswordEncoder", "PasswordEncoder", "MessageDigest.getInstance(", "Argon2"],
+    "kotlin": ["BCrypt.hashpw(", "BCryptPasswordEncoder", "PasswordEncoder", "MessageDigest.getInstance(", "Argon2"],
+    "csharp": ["BCrypt.Net", "SHA256.Create(", "Rfc2898DeriveBytes", "PasswordHasher"],
 }
+
 
 def check_unencrypted_sensitive_fields(file_tree: list[dict], root_path: str) -> list[Finding]:
     findings = []
@@ -40,7 +45,7 @@ def check_unencrypted_sensitive_fields(file_tree: list[dict], root_path: str) ->
         if not write_sigs:
             continue
 
-        full_path = f"{root_path}/{entry['path']}"
+        full_path = os.path.join(root_path, entry["path"])
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
 
