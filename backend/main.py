@@ -2,6 +2,7 @@ import os
 import shutil
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -12,18 +13,21 @@ for entry in (str(BACKEND_DIR), str(PROJECT_ROOT)):
 
 from dataclasses import asdict
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+from fastapi import Depends, FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from git.exc import GitCommandError
+
 from engines.risk_flags import run_risk_flags_engine
-from services.github_fetch import fetch_github_repo
-from services.zip_upload import extract_zip_upload
-from services.normalize import normalize_file_tree
-from engines.scalability import run_scalability_engine
 from engines.risk_flags.summary import compute_risk_summary
+from engines.scalability import run_scalability_engine
 from engines.scalability.scoring import compute_scalability_score
 from services.apply_fix import apply_fix
+from services.auth import get_current_user_id
 from services.fix_promt import generate_fix_prompt
+from services.github_fetch import fetch_github_repo
+from services.normalize import normalize_file_tree
+from services.usage_limit import check_usage_limit, increment_usage
+from services.zip_upload import extract_zip_upload
 
 app = FastAPI()
 
@@ -35,15 +39,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
 
-@app.post("/scan")
-async def scan(
-    github_url: str | None = Form(None),
-    zip_file: UploadFile | None = File(None),
-):
+def _ingest_source(github_url: str | None, zip_file: UploadFile | None) -> str:
+    """Clone or unzip the submitted source into a sandbox workspace and return its path."""
     if bool(github_url) == bool(zip_file):
         raise HTTPException(
             status_code=400,
@@ -52,38 +50,65 @@ async def scan(
 
     try:
         if github_url:
-            local_path = fetch_github_repo(github_url)
-        else:
-            tmp_zip_path = os.path.join(tempfile.gettempdir(), zip_file.filename)
-            with open(tmp_zip_path, "wb") as f:
-                shutil.copyfileobj(zip_file.file, f)
-            local_path = extract_zip_upload(tmp_zip_path)
+            return fetch_github_repo(github_url)
+
+        fd, tmp_zip_path = tempfile.mkstemp(suffix=".zip")
+        with os.fdopen(fd, "wb") as f:
+            shutil.copyfileobj(zip_file.file, f)
+        try:
+            return extract_zip_upload(tmp_zip_path)
+        finally:
+            os.remove(tmp_zip_path)
     except GitCommandError:
-        raise HTTPException(status_code=400, detail="Could not clone repository. Check the URL and that it's public.")
+        raise HTTPException(
+            status_code=400,
+            detail="Could not clone repository. Check the URL and that it's public.",
+        )
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid zip archive.")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/scan")
+async def scan(
+    github_url: str | None = Form(None),
+    zip_file: UploadFile | None = File(None),
+    user_id: str = Depends(get_current_user_id),
+):
+    check_usage_limit(user_id)
+    local_path = _ingest_source(github_url, zip_file)
+
     file_tree = normalize_file_tree(local_path)
+
     findings = run_scalability_engine(file_tree, local_path)
     for f in findings:
         f.fix_prompt = generate_fix_prompt(f)
     score_result = compute_scalability_score(findings)
+
     risk_findings = run_risk_flags_engine(file_tree, local_path)
     for f in risk_findings:
         f.fix_prompt = generate_fix_prompt(f)
     risk_summary = compute_risk_summary(risk_findings)
+
+    increment_usage(user_id)
     return {
-       "file_count": len(file_tree),
-       "files": file_tree,
-       "scalability": {
-           "score": score_result["score"],
-           "deductions": score_result["deductions"],
-           "findings": [asdict(f) for f in findings],
-      },
-      "risk_flags": {
-          "findings": [asdict(f) for f in risk_findings],
-          "summary": risk_summary
-      },
+        "file_count": len(file_tree),
+        "files": file_tree,
+        "scalability": {
+            "score": score_result["score"],
+            "deductions": score_result["deductions"],
+            "findings": [asdict(f) for f in findings],
+        },
+        "risk_flags": {
+            "findings": [asdict(f) for f in risk_findings],
+            "summary": risk_summary,
+        },
     }
 
 
@@ -95,26 +120,17 @@ async def apply_finding_fix(
     message: str = Form(...),
     github_url: str | None = Form(None),
     zip_file: UploadFile | None = File(None),
+    user_id: str = Depends(get_current_user_id),
 ):
-    if bool(github_url) == bool(zip_file):
-        raise HTTPException(
-            status_code=400,
-            detail="Provide exactly one of github_url or zip_file, not both or neither.",
-        )
+    check_usage_limit(user_id)
+    local_path = _ingest_source(github_url, zip_file)
 
     try:
-        if github_url:
-            local_path = fetch_github_repo(github_url)
-        else:
-            tmp_zip_path = os.path.join(tempfile.gettempdir(), zip_file.filename)
-            with open(tmp_zip_path, "wb") as f:
-                shutil.copyfileobj(zip_file.file, f)
-            local_path = extract_zip_upload(tmp_zip_path)
-
-        return apply_fix(local_path, target_file, line, rule, message)
-    except GitCommandError:
-        raise HTTPException(status_code=400, detail="Could not clone repository.")
+        result = apply_fix(local_path, target_file, line, rule, message)
     except (ValueError, RuntimeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not apply fix: {e}")
+
+    increment_usage(user_id)
+    return result
