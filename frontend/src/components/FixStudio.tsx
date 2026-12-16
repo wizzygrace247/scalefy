@@ -1,15 +1,21 @@
-import { useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
-import { applyFindingFix, ApiError } from "../lib/api";
+import { useEffect, useState } from "react";
+import { ApiError, applyFindingFix } from "../lib/api";
 import type { ApplyFixResponse, ScanSource, UIFinding } from "../types";
 
 interface FixStudioProps {
-  finding: UIFinding | null;
+  finding: UIFinding;
   source: ScanSource;
   accessToken: string;
   patchCache: Record<string, ApplyFixResponse>;
   onPatchGenerated: (findingId: string, patch: ApplyFixResponse) => void;
   onAuthExpired: () => void;
+  onBack: () => void;
+  onMarkFixed: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  issueIndex: number;
+  issueCount: number;
+  isFixed: boolean;
 }
 
 export function FixStudio({
@@ -19,172 +25,168 @@ export function FixStudio({
   patchCache,
   onPatchGenerated,
   onAuthExpired,
+  onBack,
+  onMarkFixed,
+  onPrevious,
+  onNext,
+  issueIndex,
+  issueCount,
+  isFixed,
 }: FixStudioProps) {
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [copiedFile, setCopiedFile] = useState(false);
+  const [activeTab, setActiveTab] = useState<"prompt" | "patch">("prompt");
+  const [copied, setCopied] = useState(false);
   const [patching, setPatching] = useState(false);
   const [patchError, setPatchError] = useState<string | null>(null);
-
-  if (!finding) {
-    return (
-      <div className="py-12 text-center text-xs text-zinc-500">
-        Select an issue to view its fix prompt and patch options.
-      </div>
-    );
-  }
-
   const patch = patchCache[finding.id];
-  const promptText =
-    finding.fix_prompt ??
-    `Fix ${finding.rule} in ${finding.file} at line ${finding.line}: ${finding.message}`;
+  const isBlocker = finding.severity === "high";
+  const prompt = finding.fix_prompt;
+  const diffLines = patch?.diff ? patch.diff.split("\n") : [];
 
-  async function handleCopyPrompt() {
-    await navigator.clipboard.writeText(promptText);
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 1400);
+  useEffect(() => {
+    setActiveTab("prompt");
+    setPatchError(null);
+    setCopied(false);
+  }, [finding.id]);
+
+  async function copyPrompt() {
+    if (!prompt) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(prompt);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = prompt;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        const copiedSuccessfully = document.execCommand("copy");
+        area.remove();
+        if (!copiedSuccessfully) throw new Error("Clipboard access was denied.");
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch (error) {
+      setPatchError(error instanceof Error ? `Could not copy the prompt: ${error.message}` : "Could not copy the prompt.");
+    }
   }
 
-  async function handleGeneratePatch() {
-    if (!finding) return;
+  async function generatePatch() {
+    if (patch || patching) return;
     setPatching(true);
     setPatchError(null);
     try {
       const result = await applyFindingFix(source, finding, accessToken);
       onPatchGenerated(finding.id, result);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
         onAuthExpired();
-        return;
+      } else {
+        setPatchError(error instanceof Error ? error.message : "Could not generate the patch. Please retry.");
       }
-      setPatchError(err instanceof Error ? err.message : "Could not generate patch.");
     } finally {
       setPatching(false);
     }
   }
 
-  async function handleCopyFile() {
-    if (!patch) return;
-    await navigator.clipboard.writeText(patch.content);
-    setCopiedFile(true);
-    setTimeout(() => setCopiedFile(false), 1400);
+  function chooseTab(tab: "prompt" | "patch") {
+    setActiveTab(tab);
+    if (tab === "patch" && !patch && !patchError) void generatePatch();
   }
-
-  function handleDownloadFile() {
-    if (!patch) return;
-    const blob = new Blob([patch.content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = patch.file.split("/").pop() || "patched.txt";
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const severityColor =
-    finding.severity === "high"
-      ? "text-rose-400"
-      : finding.severity === "medium"
-        ? "text-amber-400"
-        : "text-zinc-400";
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-zinc-100">{finding.title}</h2>
-          <span className={`text-xs font-medium capitalize ${severityColor}`}>
-            {finding.severity}
-          </span>
+    <div className="fix-content">
+      <button type="button" className="back-button" onClick={onBack}>← Back to score</button>
+      <div className="fix-title-row">
+        <div className="fix-title-copy">
+          <h1>{finding.title}</h1>
+          <p className="fix-file">{finding.file}:{finding.line}</p>
         </div>
-        <p className="break-all font-mono text-xs text-zinc-500">
-          {finding.file}:{finding.line}
-        </p>
+        <span className={`severity-chip ${isBlocker ? "blocker" : "warning"}`}>{isBlocker ? "Blocker" : "Warning"}</span>
+      </div>
+      <div className="fix-chips">
+        <span className="fix-chip"><b>{finding.severity}</b> severity</span>
+        <span className="fix-chip">{finding.category === "scalability" ? "Scalability check" : "Risk flag check"}</span>
       </div>
 
-      <p className="text-sm leading-relaxed text-zinc-400">{finding.message}</p>
+      <section className="explanation-card">
+        <h2>Finding details</h2>
+        <p>{finding.message}</p>
+      </section>
+      <p className="backend-limitation">
+        The current API does not include separate scale-impact details, score gains, or effort estimates for this finding.
+      </p>
 
-      {/* Primary Action: AI Fix Prompt */}
-      <div className="space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-950 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-indigo-400">AI Fix Prompt</span>
-          <button
-            type="button"
-            onClick={handleCopyPrompt}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white transition hover:bg-indigo-400"
-          >
-            {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedPrompt ? "Copied" : "Copy Prompt"}
-          </button>
-        </div>
-        <p className="text-xs leading-relaxed text-zinc-200 sm:text-sm">{promptText}</p>
+      <div className="fix-tabs" role="tablist" aria-label="Fix method">
+        <button id="prompt-tab" type="button" role="tab" aria-controls="prompt-panel" aria-selected={activeTab === "prompt"} className={activeTab === "prompt" ? "selected" : ""} onClick={() => chooseTab("prompt")}>
+          AI fix prompt
+        </button>
+        <button id="patch-tab" type="button" role="tab" aria-controls="patch-panel" aria-selected={activeTab === "patch"} className={activeTab === "patch" ? "selected" : ""} onClick={() => chooseTab("patch")}>
+          Auto-patch
+        </button>
       </div>
 
-      {/* Quiet Secondary Action: Auto-Generate Code Patch */}
-      <div className="space-y-2.5">
-        {patch ? (
-          <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3.5 py-2 text-xs">
-              <span className="truncate font-mono text-zinc-300">{patch.file}</span>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleCopyFile}
-                  className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-100"
-                >
-                  {copiedFile ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedFile ? "Copied" : "Copy file"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadFile}
-                  className="inline-flex items-center gap-1 font-medium text-indigo-400 hover:text-indigo-300"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download
-                </button>
+      {activeTab === "prompt" ? (
+        <section id="prompt-panel" aria-labelledby="prompt-tab" className="prompt-card" role="tabpanel">
+          <div className="prompt-header">
+            <span>Paste into Cursor, Lovable, or Claude</span>
+            <button type="button" className={`copy-button ${copied ? "copied" : ""}`} onClick={() => void copyPrompt()} disabled={!prompt}>
+              {copied ? "Copied ✓" : "Copy prompt"}
+            </button>
+          </div>
+          {prompt
+            ? <p className="prompt-text">{prompt}</p>
+            : <p className="prompt-unavailable">No AI fix prompt was returned for this finding.</p>}
+          <span className="sr-only" aria-live="polite">{copied ? "Prompt copied to clipboard." : ""}</span>
+        </section>
+      ) : (
+        <section id="patch-panel" aria-labelledby="patch-tab" className="patch-panel" role="tabpanel">
+          <p className="patch-note">
+            Generated patch — review before merging. The current backend uses the daily usage limit for patches; it does not expose a separate patch-credit balance.
+          </p>
+          {patching ? (
+            <div className="patch-state" role="status"><span className="spinner" />Generating code patch…</div>
+          ) : patch ? (
+            <div className="diff-card" aria-label="Generated code patch">
+              <div className="diff-file">{patch.file}</div>
+              <div className="diff-lines">
+                {diffLines.map((line, index) => {
+                  const added = line.startsWith("+") && !line.startsWith("+++");
+                  const removed = line.startsWith("-") && !line.startsWith("---");
+                  return <div key={`${index}-${line}`} className={added ? "diff-add" : removed ? "diff-remove" : "diff-context"}>{line || " "}</div>;
+                })}
+                {!diffLines.length && <div className="diff-context">No changes detected in diff.</div>}
               </div>
             </div>
-            <div className="max-h-72 overflow-auto py-2 font-mono text-xs">
-              {patch.diff ? (
-                patch.diff.split("\n").map((line, i) => {
-                  const isAdd = line.startsWith("+") && !line.startsWith("+++");
-                  const isDel = line.startsWith("-") && !line.startsWith("---");
-                  const cls = isAdd
-                    ? "bg-emerald-500/10 text-emerald-300"
-                    : isDel
-                      ? "bg-rose-500/10 text-rose-300"
-                      : "text-zinc-500";
-                  return (
-                    <div key={i} className={`whitespace-pre px-3.5 py-0.5 ${cls}`}>
-                      {line || " "}
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="px-3.5 py-2 text-zinc-500">No changes detected in diff.</div>
-              )}
+          ) : (
+            <div className="patch-state">
+              <p>{patchError ?? "Generate a patch for this finding. The backend charges its current usage counter only after success."}</p>
+              <button type="button" className="primary-button patch-generate" onClick={() => void generatePatch()} disabled={patching}>
+                {patchError ? "Retry patch" : "Generate patch"}
+              </button>
             </div>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={handleGeneratePatch}
-              disabled={patching}
-              className="text-xs text-zinc-400 underline underline-offset-4 transition hover:text-zinc-100 disabled:opacity-50"
-            >
-              {patching
-                ? "Generating code patch…"
-                : "Or auto-generate code patch (uses 1 daily credit) →"}
-            </button>
-            {patchError && (
-              <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                {patchError}
-              </p>
-            )}
-          </div>
-        )}
+          )}
+        </section>
+      )}
+      {patchError && activeTab === "prompt" && <p className="inline-error" role="alert">{patchError}</p>}
+
+      <div className="fix-actions">
+        <button type="button" className="secondary-button mark-fixed" onClick={() => {
+          onMarkFixed();
+          onBack();
+        }} disabled={isFixed}>
+          {isFixed ? "✓ Marked fixed" : "Mark as fixed"}
+        </button>
+        <span className="fixed-session-note">Status is kept for this page session only.</span>
       </div>
+      <footer className="fix-footer">
+        <button type="button" className="secondary-button" onClick={onPrevious} disabled={issueIndex <= 0}>← Previous</button>
+        <span className="issue-position">Issue {issueIndex + 1} of {issueCount}</span>
+        <button type="button" className="primary-button" onClick={onNext}>
+          {issueIndex >= issueCount - 1 ? "Back to score" : "Next issue →"}
+        </button>
+      </footer>
     </div>
   );
 }

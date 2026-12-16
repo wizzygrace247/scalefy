@@ -1,159 +1,207 @@
-import { useRef, useState, type DragEvent, type FormEvent } from "react";
-import { Upload } from "lucide-react";
-import type { ScanSource } from "../types";
+import { useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import type { ScanResponse, ScanSource } from "../types";
+
+interface RecentScan {
+  id: string;
+  source: ScanSource;
+  data: ScanResponse;
+  label: string;
+}
 
 interface ScanViewProps {
   onSubmit: (source: ScanSource) => void;
   error: string | null;
+  history: RecentScan[];
+  onOpenRecent: (entry: RecentScan) => void;
+  onSignIn: () => void;
+  onUpgrade: () => void;
+  signedInAs: string | null;
+  onSignOut: () => void;
+  quotaExhausted: boolean;
 }
 
-export function ScanView({ onSubmit, error }: ScanViewProps) {
+const MAX_ZIP_SIZE = 100 * 1024 * 1024;
+
+export function ScanView({
+  onSubmit,
+  error,
+  history,
+  onOpenRecent,
+  onSignIn,
+  onUpgrade,
+  signedInAs,
+  onSignOut,
+  quotaExhausted,
+}: ScanViewProps) {
   const [mode, setMode] = useState<"github" | "zip">("github");
   const [githubUrl, setGithubUrl] = useState("");
   const [zipFile, setZipFile] = useState<File | null>(null);
+  const [zipError, setZipError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  function setFile(file: File | undefined) {
+    if (!file) return;
+    if (!/\.zip$/i.test(file.name)) {
+      setZipFile(null);
+      setZipError("That file is not a .zip. Choose a project zip and try again.");
+      return;
+    }
+    if (file.size > MAX_ZIP_SIZE) {
+      setZipFile(null);
+      setZipError("That .zip is over 100 MB. Remove node_modules and try again.");
+      return;
+    }
+    setZipError(null);
+    setZipFile(file);
+  }
+
+  function submitCurrentScan() {
     if (mode === "github") {
-      if (!githubUrl.trim()) return;
-      onSubmit({ type: "github", url: githubUrl.trim() });
+      const url = githubUrl.trim();
+      if (url) onSubmit({ type: "github", url });
     } else if (zipFile) {
       onSubmit({ type: "zip", file: zipFile });
     }
   }
 
-  function handleDrop(e: DragEvent) {
-    e.preventDefault();
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    submitCurrentScan();
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
     setDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      setZipFile(file);
-      onSubmit({ type: "zip", file });
+    setFile(event.dataTransfer.files?.[0]);
+  }
+
+  function handleDropzoneKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      fileInputRef.current?.click();
     }
   }
 
   return (
-    <section className="py-10 sm:py-20">
-      <div className="mx-auto max-w-lg space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100 sm:text-3xl">
-            Check before you ship.
-          </h1>
-          <p className="text-sm leading-relaxed text-zinc-400">
-            Paste a public GitHub repo or drop a <span className="font-mono text-zinc-300">.zip</span>. Get a
-            readiness score, plain-English blockers, and copy-paste prompts to fix them.
-          </p>
-        </div>
+    <section className="card scan-card">
+      <div className="card-head">
+        <span className="eyebrow"><span className="eyebrow-square" />01 — Scan</span>
+        <span className="eyebrow">Readiness check</span>
+      </div>
+      <div className="scan-heading">
+        <h1>Will it survive <span className="marker">launch day?</span></h1>
+        <p className="subcopy">
+          Paste a GitHub repo or drop a <code>.zip</code>. scalefy finds the scaling limits and launch
+          risks vibe-coded apps hit first — then writes the fix prompt for your AI coding tool.
+        </p>
+      </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-3.5 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 sm:p-5"
-        >
-          <div className="flex items-center gap-4 border-b border-zinc-800/80 pb-2.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setMode("github")}
-              className={
-                mode === "github"
-                  ? "font-semibold text-zinc-100"
-                  : "text-zinc-500 transition hover:text-zinc-300"
-              }
-            >
-              GitHub URL
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("zip")}
-              className={
-                mode === "zip"
-                  ? "font-semibold text-zinc-100"
-                  : "text-zinc-500 transition hover:text-zinc-300"
-              }
-            >
-              Upload .zip
-            </button>
-          </div>
-
-          {mode === "github" ? (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="url"
-                required
-                value={githubUrl}
-                onChange={(e) => setGithubUrl(e.target.value)}
-                placeholder="https://github.com/username/repo"
-                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-indigo-500 focus:outline-none sm:text-sm"
-              />
-              <button
-                type="submit"
-                className="shrink-0 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400"
-              >
-                Run Check
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".zip,application/zip"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setZipFile(file);
-                }}
-              />
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={handleDrop}
-                className={`cursor-pointer rounded-xl border border-dashed p-6 text-center transition ${
-                  dragging
-                    ? "border-indigo-400 bg-indigo-500/10"
-                    : "border-zinc-800 bg-zinc-950 hover:border-zinc-700"
-                }`}
-              >
-                <Upload className="mx-auto mb-2 h-5 w-5 text-zinc-500" />
-                {zipFile ? (
-                  <p className="font-mono text-xs text-zinc-200">
-                    {zipFile.name} ({(zipFile.size / (1024 * 1024)).toFixed(2)} MB)
-                  </p>
-                ) : (
-                  <>
-                    <p className="text-sm font-medium text-zinc-200">
-                      Drop a project <span className="font-mono">.zip</span> here, or click to browse
-                    </p>
-                    <p className="mt-1 text-xs text-zinc-500">
-                      Up to 100 MB · Deleted immediately after scan
-                    </p>
-                  </>
-                )}
-              </div>
-
-              {zipFile && (
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400"
-                >
-                  Run Check
-                </button>
-              )}
-            </div>
-          )}
-        </form>
-
-        {error && (
-          <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
-            {error}
-          </p>
+      <div className="scan-toolbar" aria-label="Account">
+        {signedInAs ? (
+          <>
+            <span className="account-label">{signedInAs}</span>
+            <button type="button" className="text-button" onClick={onSignOut}>Sign out</button>
+          </>
+        ) : (
+          <button type="button" className="text-button" onClick={onSignIn}>Sign in</button>
         )}
       </div>
+
+      <div className="segmented" role="tablist" aria-label="Input method">
+        <button id="github-input-tab" type="button" role="tab" aria-controls="github-input-panel" aria-selected={mode === "github"} className={mode === "github" ? "selected" : ""} onClick={() => setMode("github")}>
+          GitHub repo
+        </button>
+        <button id="zip-input-tab" type="button" role="tab" aria-controls="zip-input-panel" aria-selected={mode === "zip"} className={mode === "zip" ? "selected" : ""} onClick={() => setMode("zip")}>
+          Upload .zip
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit}>
+        {mode === "github" ? (
+          <div id="github-input-panel" role="tabpanel" aria-labelledby="github-input-tab" className="url-row">
+            <label className="url-field">
+                  <span aria-hidden="true" className="url-glyph">&gt;_</span>
+              <input
+                type="text"
+                value={githubUrl}
+                onChange={(event) => setGithubUrl(event.target.value)}
+                placeholder="github.com/you/your-app"
+                aria-label="GitHub repository URL"
+                spellCheck={false}
+                autoComplete="url"
+              />
+            </label>
+            {quotaExhausted ? (
+              <button type="button" className="primary-button" onClick={onUpgrade}>Upgrade</button>
+            ) : (
+              <button type="submit" className="primary-button" disabled={!githubUrl.trim()}>Run check →</button>
+            )}
+          </div>
+        ) : (
+          <div id="zip-input-panel" role="tabpanel" aria-labelledby="zip-input-tab" className="zip-input-group">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              className="sr-only"
+              aria-label="Choose a project zip"
+              onChange={(event) => setFile(event.target.files?.[0])}
+            />
+            <div
+              className={`dropzone ${dragging ? "dragging" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label="Upload a project zip, up to 100 megabytes"
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={handleDropzoneKey}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+            >
+              <strong>{zipFile ? "Project zip selected" : "Drop your project .zip here"}</strong>
+              <span>{zipFile ? `${zipFile.name} · ${(zipFile.size / 1024 / 1024).toFixed(1)} MB` : "or click to browse · up to 100 MB · node_modules ignored"}</span>
+            </div>
+            {quotaExhausted ? (
+              <button type="button" className="primary-button zip-run" onClick={onUpgrade}>Upgrade</button>
+            ) : (
+              <button type="submit" className="primary-button zip-run" disabled={!zipFile}>Run check →</button>
+            )}
+          </div>
+        )}
+      </form>
+
+      {(zipError || error) && (
+        <div className="inline-error" role="alert">
+          <span>{quotaExhausted ? "You've used today's free scans." : zipError ?? error}</span>
+          {error && !quotaExhausted && <button type="button" className="retry-button" onClick={submitCurrentScan}>Retry</button>}
+        </div>
+      )}
+
+      <div className="trust-row" aria-label="Scan details">
+        <span>Read-only access</span>
+        <span>Code is never stored</span>
+        <span>Results in ~40 seconds</span>
+      </div>
+
+      <section className="recent-scans" aria-labelledby="recent-heading">
+        <h2 id="recent-heading">Recent scans <span>(this session)</span></h2>
+        {history.length ? history.map((entry) => {
+          const score = entry.data.scalability.score;
+          const tone = score < 50 ? "bad" : score < 75 ? "mid" : "good";
+          return (
+            <button type="button" className="recent-row" key={entry.id} onClick={() => onOpenRecent(entry)}>
+              <span className="recent-name">{entry.label}</span>
+              <span className={`score-chip ${tone}`}>{score}</span>
+            </button>
+          );
+        }) : (
+          <p className="empty-recent">No scans yet — your first check takes ~40 seconds.</p>
+        )}
+      </section>
     </section>
   );
 }

@@ -13,6 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from fastapi.testclient import TestClient  # noqa: E402
+from git.exc import GitCommandError  # noqa: E402
 
 import main  # noqa: E402
 from engines.scalability.pagination import check_missing_pagination  # noqa: E402
@@ -20,7 +21,7 @@ from engines.scalability.route_context import is_in_route_handler  # noqa: E402
 from engines.scalability.sessions import check_in_memory_sessions  # noqa: E402
 from services.apply_fix import _extract_code, apply_fix  # noqa: E402
 from services.fix_promt import _build_template, _template_cache  # noqa: E402
-from services.github_fetch import _validate_repo_url  # noqa: E402
+from services.github_fetch import _validate_repo_url, fetch_github_repo  # noqa: E402
 from services.normalize import normalize_file_tree  # noqa: E402
 from services.zip_upload import extract_zip_upload  # noqa: E402
 
@@ -89,6 +90,44 @@ class BackendTests(unittest.TestCase):
         for d in created_dirs:
             self.assertFalse(os.path.exists(d), f"Workspace {d} was leaked")
 
+    def test_scan_returns_findings_from_both_engines(self):
+        zip_bytes = _make_zip_bytes(
+            {
+                "server.js": (
+                    b'const express = require("express");\n'
+                    b"const app = express();\n"
+                    b'app.get("/users", async (req, res) => {\n'
+                    b"  const users = await User.find({});\n"
+                    b"  res.json(users);\n"
+                    b"});\n"
+                ),
+                "Signup.tsx": (
+                    b'gtag("config", "G-123");\n'
+                    b'export function Signup() { return <input type="email" />; }\n'
+                ),
+            }
+        )
+
+        with (
+            patch("main.check_usage_limit"),
+            patch("main.increment_usage"),
+            patch("main.generate_fix_prompt", return_value="Mock fix prompt"),
+        ):
+            response = self.client.post(
+                "/scan",
+                files={"zip_file": ("app.zip", zip_bytes, "application/zip")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        scalability_rules = {item["rule"] for item in body["scalability"]["findings"]}
+        risk_findings = body["risk_flags"]["findings"]
+        risk_rules = {item["rule"] for item in risk_findings}
+        self.assertIn("missing-rate-limiting", scalability_rules)
+        self.assertIn("no-consent-flow-detected", risk_rules)
+        self.assertIn("pii-without-consent", risk_rules)
+        self.assertEqual(body["risk_flags"]["summary"]["total_findings"], len(risk_findings))
+
     def test_scan_rejects_bad_inputs_and_corrupt_zip(self):
         with patch("main.check_usage_limit"):
             resp_empty = self.client.post("/scan", data={"github_url": "   "})
@@ -118,6 +157,14 @@ class BackendTests(unittest.TestCase):
             _validate_repo_url("  https://github.com/user/repo  "),
             "https://github.com/user/repo",
         )
+        self.assertEqual(
+            _validate_repo_url("github.com/user/repo/tree/main?tab=readme"),
+            "https://github.com/user/repo",
+        )
+        self.assertEqual(
+            _validate_repo_url("git@github.com:user/repo.git"),
+            "https://github.com/user/repo.git",
+        )
         for bad in [
             "file:///etc/passwd",
             "--upload-pack=evil",
@@ -129,6 +176,22 @@ class BackendTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     _validate_repo_url(bad)
+
+    def test_github_clone_falls_back_to_public_archive(self):
+        with (
+            patch("services.github_fetch.create_temp_workspace", return_value="clone-workspace"),
+            patch("services.github_fetch.cleanup_workspace") as cleanup,
+            patch(
+                "services.github_fetch.Repo.clone_from",
+                side_effect=GitCommandError("clone", 128),
+            ),
+            patch("services.github_fetch._download_github_archive", return_value="archive-workspace") as archive,
+        ):
+            result = fetch_github_repo("github.com/user/repo/tree/main")
+
+        self.assertEqual(result, "archive-workspace")
+        cleanup.assert_called_once_with("clone-workspace")
+        archive.assert_called_once_with("https://github.com/user/repo")
 
     def test_route_context_js_ts_python_ruby(self):
         # Express arrow function + brace inside string literal
