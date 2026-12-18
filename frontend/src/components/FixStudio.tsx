@@ -130,7 +130,7 @@ export function FixStudio({
       {activeTab === "prompt" ? (
         <section id="prompt-panel" aria-labelledby="prompt-tab" className="prompt-card" role="tabpanel">
           <div className="prompt-header">
-            <span>Paste into Cursor, Lovable, or Claude</span>
+            <span> paste to your AI coding assistant</span>
             <button type="button" className={`copy-button ${copied ? "copied" : ""}`} onClick={() => void copyPrompt()} disabled={!prompt}>
               {copied ? "Copied ✓" : "Copy prompt"}
             </button>
@@ -143,7 +143,7 @@ export function FixStudio({
       ) : (
         <section id="patch-panel" aria-labelledby="patch-tab" className="patch-panel" role="tabpanel">
           <p className="patch-note">
-            Generated patch — review before merging. The current backend uses the daily usage limit for patches; it does not expose a separate patch-credit balance.
+            Generated patch: review before merging. The current backend uses the daily usage limit for patches; it does not expose a separate patch-credit balance.
           </p>
           {patching ? (
             <div className="patch-state" role="status"><span className="spinner" />Generating code patch…</div>
