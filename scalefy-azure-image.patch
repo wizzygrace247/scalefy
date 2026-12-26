@@ -1,0 +1,66 @@
+diff --git a/.github/workflows/scalefy-backend-image.yml b/.github/workflows/scalefy-backend-image.yml
+new file mode 100644
+index 0000000..f65a1ec
+--- /dev/null
++++ b/.github/workflows/scalefy-backend-image.yml
+@@ -0,0 +1,36 @@
++name: Build Scalefy backend image
++
++on:
++  push:
++    branches: [main]
++    paths:
++      - "backend/**"
++      - ".github/workflows/scalefy-backend-image.yml"
++  workflow_dispatch:
++
++permissions:
++  contents: read
++  packages: write
++
++jobs:
++  build:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++
++      - name: Log in to GitHub Container Registry
++        uses: docker/login-action@v3
++        with:
++          registry: ghcr.io
++          username: ${{ github.actor }}
++          password: ${{ secrets.GITHUB_TOKEN }}
++
++      - name: Build and push backend image
++        uses: docker/build-push-action@v6
++        with:
++          context: backend
++          file: backend/Dockerfile
++          push: true
++          tags: |
++            ghcr.io/wizzygrace247/scalefy-backend:latest
++            ghcr.io/wizzygrace247/scalefy-backend:${{ github.sha }}
+diff --git a/backend/.dockerignore b/backend/.dockerignore
+new file mode 100644
+index 0000000..d28cfe6
+--- /dev/null
++++ b/backend/.dockerignore
+@@ -0,0 +1,7 @@
++.env
++.venv
++venv
++__pycache__
++*.py[cod]
++tests
++scripts
+diff --git a/backend/Dockerfile b/backend/Dockerfile
+index ea4d8f2..eefb8c3 100644
+--- a/backend/Dockerfile
++++ b/backend/Dockerfile
+@@ -16,4 +16,6 @@ RUN pip install --no-cache-dir -r requirements.txt
+ 
+ COPY . .
+ 
++EXPOSE 10000
++
+ CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]
